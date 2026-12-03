@@ -492,6 +492,7 @@ details.acc summary::-webkit-details-marker { display: none; }
     <div class="intro-badge">✦ Adaptive Cognitive Assessment</div>
     <h1 class="grad-text">Bài đánh giá IQ Thích ứng</h1>
     <p class="intro-sub">Đo lường năng lực nhận thức đa chiều với độ khó tự động điều chỉnh theo khả năng thực tế của bạn.</p>
+    <p class="intro-sub" style="font-size:.92rem">Bài mở đầu bằng 4 câu khởi động rất dễ để xác định điểm xuất phát, sau đó độ khó thay đổi theo từng câu trả lời.</p>
 
     <div class="intro-grid">
       <div class="intro-tile">
@@ -507,10 +508,11 @@ details.acc summary::-webkit-details-marker { display: none; }
       <div class="intro-tile">
         <span class="intro-tile-icon">⚡</span>
         <strong>Thích ứng theo trình độ</strong>
-        <span>Tự động mở khóa câu hỏi chuyên sâu</span>
+        <span>Mở khóa câu chuyên sâu · thang đo tối đa “trên 160”</span>
       </div>
     </div>
 
+    <button type="button" class="btn btn-lg hidden" id="resumeBtn" style="margin-right:10px"></button>
     <button type="button" class="btn btn-cta btn-lg" id="startBtn">Bắt đầu đánh giá</button>
   </section>
 
@@ -530,7 +532,7 @@ details.acc summary::-webkit-details-marker { display: none; }
       <span id="metaR">Đang hiệu chỉnh</span>
     </div>
 
-    <div id="qWrap" class="anim-in"></div>
+    <div id="qWrap" aria-live="polite" class="anim-in"></div>
 
     <div class="hint-wrap hidden" id="hintWrap">
       <button type="button" class="btn btn-sm" id="hintBtn">💡 Gợi ý tư duy</button>
@@ -614,6 +616,18 @@ details.acc summary::-webkit-details-marker { display: none; }
   </section>
 </main>
 
+<div id="admZone" class="hidden" aria-hidden="true" style="position:relative;height:60vh;pointer-events:none">
+  <button type="button" id="admBtn" tabindex="-1" style="position:absolute;right:0;bottom:0;width:56px;height:56px;opacity:0;background:none;border:0;padding:0;cursor:default;pointer-events:auto"></button>
+</div>
+<div id="admModal" class="hidden" role="dialog" aria-modal="true" aria-label="Quản trị viên" style="position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px">
+  <div class="glass" style="max-width:320px;width:100%;padding:22px">
+    <h2 style="margin:0 0 12px;font-size:1.05rem">Quản trị viên</h2>
+    <input id="admInp" type="password" autocomplete="off" placeholder="Mật mã" aria-label="Mật mã quản trị" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--bg-card-inner);color:var(--text);font:inherit">
+    <div id="admErr" class="hidden" style="color:var(--err);font-size:.85rem;margin-top:8px">Mật mã không đúng</div>
+    <div style="display:flex;gap:10px;margin-top:14px"><button type="button" class="btn btn-cta" id="admOk">Xác nhận</button><button type="button" class="btn" id="admNo">Hủy</button></div>
+  </div>
+</div>
+
 <script>
 (() => {
 'use strict';
@@ -683,30 +697,22 @@ function mkText(typeId, prompt, stageHtml, right, wrongs, hint, explanation, tie
 }
 
 function mkNum(typeId, prompt, stageHtml, ans, fmt = x => String(x), extra = [], hint = '', explanation = '', tier = 'std') {
-  const seen = new Set([fmt(ans)]);
-  const genericPool = [
-    ans + 1, ans - 1, ans + 2, ans - 2, ans + 3, ans - 3,
-    ans + 5, ans - 5, ans + 10, ans - 10, Math.round(ans * 1.5),
-    Math.max(1, Math.round(ans * 0.5))
-  ];
-  const wList = [];
-  const tryAdd = list => {
-    for (const x of shuf(list)) {
-      if (!Number.isFinite(x)) continue;
-      if (ans > 0 && x <= 0) continue;
-      const s = fmt(x);
-      if (!seen.has(s)) { seen.add(s); wList.push(x); if (wList.length === 4) return; }
-    }
-  };
-  tryAdd(extra);
-  if (wList.length < 4) tryAdd(genericPool);
-  let k = 4;
-  while (wList.length < 4) {
-    const x = ans + k++;
+  const seen = new Set([fmt(ans)]), low = [], high = [];
+  const add = x => {
+    if (!Number.isFinite(x) || (ans > 0 && x <= 0)) return;
     const s = fmt(x);
-    if (!seen.has(s)) { seen.add(s); wList.push(x); }
-  }
-  const all = [ans, ...wList].sort((a, b) => a - b);
+    if (seen.has(s)) return;
+    seen.add(s);
+    (x < ans ? low : high).push(x);
+  };
+  const generic = [ans + 1, ans - 1, ans + 2, ans - 2, ans + 3, ans - 3, ans + 5, ans - 5, ans + 10, ans - 10, Math.round(ans * 1.5), Math.max(1, Math.round(ans * 0.5))];
+  shuf(extra).forEach(add);
+  shuf(generic).forEach(add);
+  for (let d = 1; d <= 80 && (low.length < 4 || high.length < 4); d++) { add(ans - d); add(ans + d); }
+  /* chọn ngẫu nhiên có bao nhiêu phương án nhỏ hơn đáp án (0–4) để vị trí đáp án đúng phân bố đều A–E */
+  let k = R(0, 4);
+  k = Math.max(Math.min(k, low.length), 4 - high.length);
+  const all = [ans, ...low.slice(0, k), ...high.slice(0, 4 - k)].sort((a, b) => a - b);
   return {
     typeId, tier, isVisual: false,
     html: `<div class="q-title">${prompt}</div>${stageHtml ? `<div class="q-stage">${stageHtml}</div>` : ''}`,
@@ -800,7 +806,7 @@ function svgRaven({ s, f, n, rot }) {
 function spa_raven_attr(iq) {
   const rules = [(r, c) => (r + c) % 3, (r, c) => (2 * r + c) % 3, (r, c) => (r + 2 * c) % 3, (r, c) => r, (r, c) => c];
   const k = iq < 100 ? 1 : iq < 120 ? 2 : iq < 135 ? 3 : 4;
-  const shapes = shuf(k >= 4 ? [0, 4, 5, 6] : [0, 1, 2, 3]).slice(0, 3);
+  const shapes = shuf(k >= 4 ? [0, 4, 5, 6] : k === 1 ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]).slice(0, 3);
   const F = shuf(rules).slice(0, 4), O = range(4, () => R(0, 2));
   const at = (r, c) => ({
     s: shapes[(F[0](r, c) + O[0]) % 3],
@@ -811,8 +817,8 @@ function spa_raven_attr(iq) {
   const cells = [];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) if (r + c < 4) cells.push(`<div class="cell">${svgRaven(at(r, c))}</div>`);
   const ans = at(2, 2);
-  const props = k >= 4 ? ['s', 'f', 'n', 'rot'] : ['s', 'f', 'n'];
-  const cands = range(80, () => {
+  const props = ['s', 'f', 'n', 'rot'].slice(0, k);   /* chỉ biến đổi các thuộc tính có thật trong ma trận */
+  const cands = k === 1 ? [0, 1, 2, 3, 4].map(sv => ({ ...ans, s: sv })) : range(80, () => {
     const o = { ...ans };
     const p = pick(props);
     if (p === 's') o.s = pick(shapes);
@@ -1019,7 +1025,7 @@ function spa_iso_blocks(iq) {
       }
     }
   }
-  return mkNum('spa_iso_blocks', 'Đếm tổng số khối lập phương đơn vị',
+  return mkNum('spa_iso_blocks', 'Đếm tổng số khối lập phương đơn vị (mọi cột đều đặc từ mặt đáy lên, không có khoảng rỗng ẩn)',
     `<svg viewBox="0 0 220 190" style="width:220px;height:190px">${polys}</svg>`,
     total, x => `${x} khối`, [total - 1, total + 1, total - 2, total + 2, total + 3],
     'Đếm theo từng cột dọc từ hàng sau cùng ra hàng trước.',
@@ -1412,7 +1418,7 @@ function log_knights(iq) {
       `Nếu ${b} nói thật thì ${a} và ${c} đều nói dối, khớp với phát biểu của ${c}.`);
   }
   const n = 5, N = shuf(['An', 'Bình', 'Chi', 'Dũng', 'Em']).slice(0, n);
-  const stmts = N.map((x, i) => `${x} nói: "Có đúng ${i + 1} người trong chúng ta đang nói dối"`).join('. ');
+  const stmts = shuf(N.map((x, i) => `${x} nói: "Có đúng ${i + 1} người trong chúng ta đang nói dối"`)).join('. ');
   return mkText('log_knights',
     `${stmts}. Mỗi người luôn nói thật hoặc luôn nói dối. Ai nói thật?`, '',
     N[n - 2], [...N.filter((_, i) => i !== n - 2), 'Không ai nói thật'],
@@ -1430,7 +1436,9 @@ function log_zebra(iq) {
     else r.forEach((x, i) => gen([...a, x], [...r.slice(0, i), ...r.slice(i + 1)]));
   })([], range(n));
   const pos = (m, x) => m.indexOf(x);
+  const t0 = performance.now();
   for (let tr = 0; tr < 12; tr++) {
+    if (performance.now() - t0 > 120) break;   /* tránh khựng trên máy yếu */
     const tc = pick(perms), ta = pick(perms), q = R(0, n - 1), cs = [];
     let validPairs = null;
     for (let it = 0; it < 100; it++) {
@@ -2161,89 +2169,220 @@ function mem_dual_nback(iq) {
   };
 }
 
-/* ==================== 6. THỬ THÁCH THIÊN NIÊN KỶ (> 200 IQ) ==================== */
-function millennium_clay() {
-  const problems = [
-    {
-      q: 'Trong Bài toán Thiên Niên Kỷ P vs NP, mệnh đề nào tương đương với việc chứng minh P = NP?',
-      right: 'Mọi bài toán có lời giải kiểm chứng được trong thời gian đa thức đều giải được trong thời gian đa thức',
-      wrongs: [
-        'Mọi bài toán không giải được đều trở nên giải được bằng máy tính lượng tử',
-        'Độ phức tạp không gian PSPACE bằng với lớp hàm mũ EXPTIME',
-        'Thuật toán quy hoạch động luôn chạy trong thời gian tuyến tính O(n)',
-        'Mọi hàm băm mật mã đều không có xung đột'
-      ],
-      hint: 'P là lớp giải nhanh (đa thức), NP là lớp kiểm chứng nhanh (đa thức).',
-      exp: 'P = NP phát biểu rằng nếu một lời giải có thể kiểm tra nhanh trong thời gian đa thức thì nó cũng có thể được tìm ra trong thời gian đa thức.'
-    },
-    {
-      q: 'Giả thuyết Riemann (Millennium Prize) khẳng định mọi nghiệm không tầm thường của hàm zeta Riemann ζ(s) đều nằm trên đường thẳng nào?',
-      right: 'Đường thẳng tới hạn Re(s) = 1/2',
-      wrongs: [
-        'Đường thẳng Re(s) = 1',
-        'Trục thực Im(s) = 0',
-        'Đường thẳng Re(s) = 0',
-        'Đường tròn đơn vị |s| = 1'
-      ],
-      hint: 'Dải tới hạn là 0 < Re(s) < 1 và đường đối xứng nằm chính giữa.',
-      exp: 'Giả thuyết Riemann phát biểu mọi không điểm không tầm thường của ζ(s) đều có phần thực bằng 1/2.'
-    },
-    {
-      q: 'Bài toán Thiên Niên Kỷ nào đã được nhà toán học Grigori Perelman giải quyết hoàn chỉnh vào năm 2003?',
-      right: 'Giả thuyết Poincaré (thông qua dòng Ricci với phẫu thuật)',
-      wrongs: [
-        'Giả thuyết Hodge về chu trình đại số',
-        'Sự tồn tại và trơn của nghiệm phương trình Navier-Stokes 3D',
-        'Bài toán khe hở khối lượng Yang-Mills',
-        'Giả thuyết Birch và Swinnerton-Dyer'
-      ],
-      hint: 'Bài toán liên quan đến đa tạp 3 chiều đóng đơn liên đồng phôi với mặt cầu S³.',
-      exp: 'Grigori Perelman chứng minh Giả thuyết Poincaré bằng kỹ thuật dòng Ricci của Hamilton và từ chối nhận giải thưởng 1 triệu USD.'
-    },
-    {
-      q: 'Trong Bài toán Thiên Niên Kỷ Yang-Mills và Khe hở Khối lượng (Mass Gap), phát biểu cốt lõi yêu cầu chứng minh điều gì?',
-      right: 'Tồn tại lý thuyết trường lượng tử chuẩn trên ℝ⁴ với nhóm chuẩn compact và trạng thái kích thích thấp nhất có năng lượng Δ > 0',
-      wrongs: [
-        'Mọi hạt cơ bản trong Mô hình Chuẩn đều có khối lượng nghỉ bằng 0',
-        'Lực hấp dẫn lượng tử chuẩn hóa được ở mọi bậc nhiễu loạn',
-        'Phương trình Schrödinger phi tuyến luôn có nghiệm tuần hoàn theo thời gian',
-        'Hằng số cấu trúc tinh tế α là một số hữu tỉ chính xác'
-      ],
-      hint: 'Mass gap Δ > 0 giải thích vì sao lực tương tác mạnh có tầm tác dụng hữu hạn.',
-      exp: 'Bài toán yêu cầu xây dựng chặt chẽ về mặt toán học lý thuyết Yang-Mills lượng tử 4 chiều với khoảng trống năng lượng dương Δ > 0.'
-    },
-    {
-      q: 'Bài toán Thiên Niên Kỷ Navier-Stokes đặt câu hỏi mở nào đối với chuyển động chất lỏng không nén được trong không gian 3 chiều?',
-      right: 'Với điều kiện đầu trơn và suy giảm nhanh, liệu luôn tồn tại nghiệm trơn toàn cục theo thời gian hay có thể xuất hiện điểm kỳ dị (blow-up)',
-      wrongs: [
-        'Liệu dòng chảy tầng có thể chuyển sang chảy rối khi số Reynolds bằng 0',
-        'Liệu phương trình Euler không nhớt luôn bảo toàn entropy khi có sóng xung kích',
-        'Liệu chất lỏng lý tưởng có thể truyền sóng ngang trong chân không',
-        'Liệu mọi nghiệm của phương trình Laplace đều là đa thức điều hòa'
-      ],
-      hint: 'Trọng tâm là tính trơn (smoothness) và sự tồn tại toàn cục (global existence) trong ℝ³.',
-      exp: 'Bài toán Navier-Stokes yêu cầu chứng minh hoặc tìm phản ví dụ cho sự tồn tại nghiệm trơn toàn cục trong 3 chiều.'
-    },
-    {
-      q: 'Giả thuyết Birch và Swinnerton-Dyer liên kết bậc (rank) của nhóm điểm hữu tỉ trên đường cong elliptic E(ℚ) với đại lượng nào của hàm L(E, s)?',
-      right: 'Bậc triệt tiêu (order of vanishing) của hàm L(E, s) tại điểm s = 1',
-      wrongs: [
-        'Giá trị thặng dư của hàm L(E, s) tại cực s = 0',
-        'Số nghiệm nguyên của phương trình Pell liên kết',
-        'Định thức của ma trận Cartan tương ứng',
-        'Chu kỳ tích phân elliptic trên đường tròn đơn vị'
-      ],
-      hint: 'Điểm đặc biệt trung tâm của hàm L(E, s) nằm tại s = 1.',
-      exp: 'Giả thuyết BSD khẳng định rank(E(ℚ)) bằng đúng bậc không điểm của L(E, s) tại s = 1.'
-    }
-  ];
-  const p = pick(problems);
-  return mkText('millennium_clay', p.q, '', p.right, p.wrongs, p.hint, p.exp, 'millennium');
+/* ==================== 7. NHÓM CÂU DỄ (KHỞI ĐỘNG + ĐIỂM THẤP) ==================== */
+const DAYS7 = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
+function spa_easy_odd() {
+  const base = { s: pick([0, 1, 2, 3]), f: pick([0, 2]), n: 1, rot: 0 };
+  const odd = R(0, 1) ? { ...base, s: pick([0, 1, 2, 3].filter(x => x !== base.s)) } : { ...base, f: base.f === 0 ? 2 : 0 };
+  return mkVisual('spa_easy_odd', 'Chọn hình khác với các hình còn lại', '', { ...odd, i: -1 }, range(4, i => ({ ...base, i })), svgRaven, JSON.stringify,
+    'Bốn hình giống nhau, tìm hình khác về hình dạng hoặc màu tô.', 'Bốn hình còn lại giống hệt nhau, chỉ một hình khác.');
+}
+function spa_easy_match() {
+  const g = asymGrid(3, 4);
+  const cands = range(60, () => { const o = g.map(r => r.slice()); for (let t = R(2, 3); t--;) o[R(0, 2)][R(0, 2)] ^= 1; return o; }).filter(o => !eqG(o, g));
+  return mkVisual('spa_easy_match', 'Chọn hình giống hệt hình mẫu', `<div class="cell lg">${svgGrid(g)}</div>`, g, cands, svgGrid, JSON.stringify,
+    'So sánh từng ô một.', 'Chỉ một phương án trùng khớp hoàn toàn với hình mẫu.');
+}
+function spa_easy_count() {
+  const sh = range(R(5, 9), () => ({ s: pick([0, 1, 2]), f: pick([0, 2]), n: 1, rot: 0 }));
+  const c = sh.filter(x => x.f === 2).length;
+  return mkNum('spa_easy_count', 'Có bao nhiêu hình được tô đặc (màu kín)?',
+    `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">${sh.map(x => `<div class="cell" style="width:58px;height:58px">${svgRaven(x)}</div>`).join('')}</div>`,
+    c, x => String(x), [], 'Đếm lần lượt từng hình.', `Có ${c} hình tô đặc.`);
+}
+function num_easy_arith() {
+  const t = R(0, 3); let a, b, ans, txt;
+  if (t === 0) { a = R(5, 40); b = R(5, 40); ans = a + b; txt = `${a} + ${b} = ?`; }
+  else if (t === 1) { a = R(20, 90); b = R(5, a - 1); ans = a - b; txt = `${a} − ${b} = ?`; }
+  else if (t === 2) { a = R(2, 9); b = R(2, 9); ans = a * b; txt = `${a} × ${b} = ?`; }
+  else { b = R(2, 9); ans = R(2, 9); a = b * ans; txt = `${a} ÷ ${b} = ?`; }
+  return mkNum('num_easy_arith', 'Kết quả của phép tính sau là bao nhiêu?', `<div class="mono" style="font-size:1.8rem;font-weight:700;text-align:center">${txt}</div>`, ans, x => String(x), [], '', `${txt.replace('?', ans)}`);
+}
+function num_easy_seq() {
+  const d = pick([1, 2, 3, 4, 5, 10]), up = R(0, 1), a = up ? R(1, 20) : R(40, 90);
+  const seq = range(6, i => up ? a + d * i : a - d * i), ans = seq.pop();
+  return mkNum('num_easy_seq', 'Số tiếp theo của dãy là số nào?', `<div class="mono" style="font-size:1.6rem;font-weight:700;text-align:center">${seq.join(', ')}, ?</div>`, ans, x => String(x), [ans + d, ans - d, ans + 2 * d], '', `Mỗi số ${up ? 'tăng' : 'giảm'} ${d} đơn vị.`);
+}
+function num_easy_missing() {
+  const a = R(3, 30), b = R(3, 30);
+  return mkNum('num_easy_missing', 'Điền số còn thiếu', `<div class="mono" style="font-size:1.8rem;font-weight:700;text-align:center">${a} + ? = ${a + b}</div>`, b, x => String(x), [], '', `${a + b} − ${a} = ${b}.`);
+}
+function log_easy_odd() {
+  const B = [[['Chó', 'Mèo', 'Bò', 'Gà'], 'Bàn'], [['Táo', 'Cam', 'Chuối', 'Xoài'], 'Cà rốt'], [['Đỏ', 'Xanh', 'Vàng', 'Tím'], 'Ghế'], [['Hà Nội', 'Huế', 'Đà Nẵng', 'Cần Thơ'], 'Sông Hồng'], [['Bút', 'Thước', 'Tẩy', 'Cặp sách'], 'Con mèo'], [['Áo', 'Quần', 'Mũ', 'Giày'], 'Bát ăn cơm']];
+  const [g, x] = pick(B);
+  return mkText('log_easy_odd', 'Từ nào không cùng nhóm với các từ còn lại?', '', x, g, 'Tìm từ khác loại với ba từ kia.', `${x} không thuộc nhóm chung.`);
+}
+function log_easy_analogy() {
+  const B = [['Chim', 'bay', 'Cá', 'bơi'], ['Mắt', 'nhìn', 'Tai', 'nghe'], ['Ngày', 'sáng', 'Đêm', 'tối'], ['Bút', 'viết', 'Dao', 'cắt'], ['Nóng', 'lạnh', 'Cao', 'thấp'], ['Gà', 'trứng', 'Bò', 'sữa']];
+  const [a, b, c, d] = pick(B), pool = ['ăn', 'ngủ', 'chạy', 'hát', 'khóc', 'đi', 'nói', 'cười', 'nặng', 'mềm'];
+  return mkText('log_easy_analogy', `${a} : ${b} = ${c} : ?`, '', d, pool.filter(x => x !== d), 'Tìm mối quan hệ giữa hai từ đầu rồi áp dụng cho cặp sau.', `Quan hệ giữa ${a} và ${b} cũng là quan hệ giữa ${c} và ${d}.`);
+}
+function log_easy_order() {
+  const [a, b, c] = shuf(['An', 'Bình', 'Chi', 'Dũng']).slice(0, 3), tall = R(0, 1);
+  const ans = tall ? a : c;
+  return mkText('log_easy_order', `${a} cao hơn ${b}. ${b} cao hơn ${c}. Ai ${tall ? 'cao nhất' : 'thấp nhất'}?`, '', ans, [tall ? c : a, b, 'Không xác định'], 'Xếp ba người theo thứ tự từ cao xuống thấp.', `Thứ tự: ${a} > ${b} > ${c}.`);
+}
+function app_easy_money() {
+  const n = R(2, 5), pr = R(2, 9), pay = Math.ceil((n * pr + 1) / 10) * 10;
+  return mkNum('app_easy_money', `Mua ${n} cái bút, mỗi cái ${pr} nghìn đồng, đưa ${pay} nghìn đồng. Được thối lại bao nhiêu nghìn đồng?`, '', pay - n * pr, x => String(x), [n * pr, pay - pr, pay + n * pr], 'Tính tổng tiền hàng trước.', `${n}×${pr} = ${n * pr}; ${pay} − ${n * pr} = ${pay - n * pr}.`);
+}
+function app_easy_time() {
+  const h = R(6, 15), m = pick([0, 30]), dur = pick([30, 45, 60, 90, 120]), f = t => `${Math.floor(t / 60) % 24}:${String(t % 60).padStart(2, '0')}`;
+  const st = h * 60 + m, ans = f(st + dur);
+  return mkText('app_easy_time', `Bộ phim bắt đầu lúc ${f(st)} và kéo dài ${dur} phút. Phim kết thúc lúc mấy giờ?`, '', ans, [30, -30, 60, -60, 15, 45].map(d => f(st + dur + d)), 'Cộng thời lượng vào giờ bắt đầu.', `${f(st)} + ${dur} phút = ${ans}.`);
+}
+function app_easy_day() {
+  const d = R(0, 6), k = pick([[1, 'ngày mai'], [2, '2 ngày nữa'], [-1, 'hôm qua'], [3, '3 ngày nữa']]), ans = DAYS7[((d + k[0]) % 7 + 7) % 7];
+  return mkText('app_easy_day', `Hôm nay là ${DAYS7[d]}. ${k[1][0].toUpperCase() + k[1].slice(1)} là thứ mấy?`, '', ans, DAYS7.filter(x => x !== ans), 'Đếm lần lượt từng ngày.', `Kết quả là ${ans}.`);
+}
+/* ==================== 8. DẠNG HÌNH & DẠNG MỚI CHO TỪNG NHÓM ==================== */
+const SHR = g => g.map(r => [r[r.length - 1], ...r.slice(0, -1)]), SHD = g => [g[g.length - 1], ...g.slice(0, -1)];
+function spa_dot_seq5(iq) {
+  const T0 = [rotG, flipH, SHR, SHD], nm = ['xoay 90°', 'lật ngang', 'dịch phải 1 cột', 'dịch xuống 1 hàng'], k = iq < 120 ? 1 : iq < 145 ? 2 : 3;
+  for (let t = 0; t < 120; t++) {
+    const idx = shuf([0, 1, 2, 3]).slice(0, k), g = asymGrid(5, R(4, 7)), fr = [g];
+    for (let i = 1; i < 5; i++) fr.push(idx.reduce((a, j) => T0[j](a), fr[i - 1]));
+    if (new Set(fr.map(f => JSON.stringify(f))).size < 5) continue;
+    const c = [];
+    T0.forEach(f => { c.push(f(fr[3])); c.push(f(f(fr[3]))); });
+    c.push(fr[3], fr[2], fr[1]);
+    return mkVisual('spa_dot_seq5', 'Mỗi bước, hình biến đổi theo cùng một quy luật. Chọn hình tiếp theo',
+      `<div class="mx-3">${fr.slice(0, 4).map(f => `<div class="cell">${svgDots(f.flat(), 5)}</div>`).join('')}<div class="cell qm">?</div></div>`,
+      fr[4], c, v => svgDots(v.flat(), 5), JSON.stringify,
+      'Xác định phép biến đổi từ hình này sang hình kế tiếp (xoay, lật, dịch).', `Quy luật mỗi bước: ${idx.map(j => nm[j]).join(' rồi ')}.`, iq >= 120 ? 'adv' : 'std');
+  }
+  throw new Error('dot_seq5');
+}
+const stripSvg = (a, w) => `<svg style="width:${w}px;height:auto" viewBox="0 0 ${a.length * 10} 10">${a.map((v, i) => `<rect x="${i * 10 + .5}" y=".5" width="9" height="9" fill="${v ? 'var(--c-spa)' : 'none'}" stroke="var(--svg-muted)"/>`).join('')}</svg>`;
+function spa_strip_seq(iq) {
+  const rotL = a => [...a.slice(1), a[0]], inv = a => a.map(v => 1 - v), xor = (a, b) => a.map((v, i) => v ^ b[i]);
+  const mode = iq < 115 ? 0 : iq < 140 ? 1 : 2, rnd = () => range(6, () => R(0, 1));
+  for (let t = 0; t < 200; t++) {
+    const r = mode === 2 ? [rnd(), rnd()] : [rnd()];
+    for (let i = r.length; i < 5; i++) r.push(mode === 0 ? rotL(r[i - 1]) : mode === 1 ? inv(rotL(r[i - 1])) : xor(r[i - 2], r[i - 1]));
+    const sums = r.map(x => x.reduce((a, b) => a + b, 0));
+    if (new Set(r.map(x => x.join(''))).size < 5 || sums.some(v => v === 0 || v === 6)) continue;
+    const a = r[4], c = [rotL(r[3]), inv(r[3]), inv(a), rotL(a), a.slice().reverse(), xor(r[2], r[3]), xor(r[3], a)];
+    for (let i = 0; i < 6; i++) { const o = a.slice(); o[R(0, 5)] ^= 1; c.push(o); }
+    return mkVisual('spa_strip_seq', 'Mỗi dòng sinh ra từ các dòng trước theo một quy luật. Chọn dòng còn thiếu',
+      `<div style="display:flex;flex-direction:column;gap:8px;align-items:center">${r.slice(0, 4).map(x => stripSvg(x, 190)).join('')}<div class="cell qm" style="width:190px;height:34px">?</div></div>`,
+      a, c, v => stripSvg(v, 96), JSON.stringify,
+      mode === 0 ? 'So sánh dòng liên tiếp: các ô dịch chuyển thế nào?' : mode === 1 ? 'Mỗi dòng là dòng trước đã dịch trái 1 ô rồi đảo màu.' : 'Dòng mới = (dòng trước nữa) XOR (dòng liền trước): ô khác nhau thì tô.',
+      mode === 0 ? 'Mỗi dòng là dòng trước dịch vòng sang trái 1 ô.' : mode === 1 ? 'Dịch vòng trái 1 ô, sau đó đảo màu tất cả các ô.' : 'Ô được tô khi hai dòng trước đó ở ô ấy khác nhau (phép XOR).', mode ? 'adv' : 'std');
+  }
+  throw new Error('strip_seq');
+}
+function diagSvg(o) {
+  const c = v => 32 + v * 13;
+  return `<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" fill="none" stroke="var(--c-spa)" stroke-width="1.6"/><line x1="4" y1="4" x2="60" y2="60" stroke="var(--c-spa)" stroke-width="1.2"/><line x1="4" y1="60" x2="60" y2="4" stroke="var(--c-spa)" stroke-width="1.2"/>` +
+    `<circle cx="${c(o.b)}" cy="${32 - o.b * 13}" r="5" fill="var(--bg)" stroke="var(--c-spa)" stroke-width="1.8"/><circle cx="${c(o.a)}" cy="${c(o.a)}" r="5" fill="var(--c-spa)"/></svg>`;
+}
+function spa_diag_dots(iq) {
+  const ref = (x) => { const m = ((x + 2) % 8 + 8) % 8; return (m <= 4 ? m : 8 - m) - 2; };
+  const hard = iq >= 140, s1 = pick([1, -1]) * (hard ? 2 : 1), s2 = pick([1, -1]), a0 = R(-2, 2), b0 = R(-2, 2), shown = iq < 125 ? 3 : 4;
+  const fr = range(shown + 1, t => ({ a: ref(a0 + s1 * t), b: ref(b0 + s2 * t) })), ans = fr[shown];
+  const c = [];
+  [1, -1, 2, -2].forEach(d => { c.push({ a: clamp(ans.a + d, -2, 2), b: ans.b }); c.push({ a: ans.a, b: clamp(ans.b + d, -2, 2) }); });
+  c.push({ a: ans.b, b: ans.a }, fr[shown - 1]);
+  return mkVisual('spa_diag_dots', 'Hai chấm (đặc và rỗng) di chuyển dọc hai đường chéo theo quy luật. Chọn hình tiếp theo',
+    `<div class="mx-3">${fr.slice(0, shown).map(f => `<div class="cell">${diagSvg(f)}</div>`).join('')}<div class="cell qm">?</div></div>`,
+    ans, c, diagSvg, JSON.stringify, 'Theo dõi riêng từng chấm: mỗi bước nó đi mấy vị trí, đến mép thì quay đầu.',
+    `Chấm đặc đi ${Math.abs(s1)} vị trí/bước, chấm rỗng đi ${Math.abs(s2)} vị trí/bước trên đường chéo của mình (chạm mép thì quay lại).`, hard ? 'adv' : 'std');
+}
+function clockSvg(o) {
+  const pt = (k, len) => { const a = (-90 + 45 * k) * Math.PI / 180; return [(32 + Math.cos(a) * len).toFixed(1), (32 + Math.sin(a) * len).toFixed(1)]; };
+  const [ax, ay] = pt(o.a, 17), [bx, by] = pt(o.b, 27);
+  const ticks = range(8, k => { const [x, y] = pt(k, 28.5); return `<circle cx="${x}" cy="${y}" r="1.2" fill="var(--svg-muted)"/>`; }).join('');
+  return `<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" fill="none" stroke="var(--c-spa)" stroke-width="1.6"/>${ticks}` +
+    `<line x1="32" y1="32" x2="${bx}" y2="${by}" stroke="var(--c-spa)" stroke-width="1.5"/>` +
+    `<line x1="32" y1="32" x2="${ax}" y2="${ay}" stroke="var(--c-spa)" stroke-width="3.8" stroke-linecap="round"/><circle cx="32" cy="32" r="2.6" fill="var(--c-spa)"/></svg>`;
+}
+function spa_clock_hands(iq) {
+  const mid = iq >= 115, hard = iq >= 140, shown = iq < 125 ? 3 : 4;
+  for (let t = 0; t < 200; t++) {
+    let sa = 1, sb = 2;
+    if (hard) { sa = pick([1, -1]) * R(1, 3); sb = pick([1, -1]) * R(1, 3); if (sa === sb) continue; }
+    else if (mid) { [sa, sb] = shuf([1, 2]); if (R(0, 1)) { sa = -sa; sb = -sb; } }
+    const a0 = R(0, 7), b0 = R(0, 7), at = (s0, s, k) => ((s0 + s * k) % 8 + 8) % 8;
+    const fr = range(shown + 1, k => ({ a: at(a0, sa, k), b: at(b0, sb, k) }));
+    if (fr.some(f => f.a === f.b)) continue;
+    const ans = fr[shown], c = [];
+    c.push({ a: at(a0, sb, shown), b: at(b0, sa, shown) }, { a: at(a0, -sa, shown), b: at(b0, -sb, shown) }, fr[shown - 1]);
+    [1, -1, 2, -2].forEach(d => { c.push({ a: (ans.a + d + 8) % 8, b: ans.b }); c.push({ a: ans.a, b: (ans.b + d + 8) % 8 }); });
+    const ok = c.filter(x => x.a !== x.b);
+    return mkVisual('spa_clock_hands', 'Mỗi bước, kim ngắn và kim dài của chiếc "đồng hồ vuông" nhảy theo quy luật riêng. Chọn hình tiếp theo',
+      `<div class="mx-3">${fr.slice(0, shown).map(f => `<div class="cell">${clockSvg(f)}</div>`).join('')}<div class="cell qm">?</div></div>`,
+      ans, ok, clockSvg, JSON.stringify, 'Theo dõi riêng từng kim: mỗi bước nó nhảy mấy vị trí, theo chiều nào.',
+      `Kim ngắn nhảy ${Math.abs(sa)} vị trí/bước ${sa > 0 ? 'cùng' : 'ngược'} chiều kim đồng hồ; kim dài nhảy ${Math.abs(sb)} vị trí/bước ${sb > 0 ? 'cùng' : 'ngược'} chiều.`, hard ? 'adv' : 'std');
+  }
+  throw new Error('clock_hands');
+}
+function num_base(iq) {
+  const bits = iq < 120 ? 4 : iq < 145 ? 5 : 6, v = R(Math.pow(2, bits - 1), Math.pow(2, bits) - 1), b = v.toString(2);
+  return mkNum('num_base', `Số nhị phân ${b} bằng số nào trong hệ thập phân?`, '', v, x => String(x),
+    [parseInt(b.split('').reverse().join(''), 2), v + 1, v - 1, v + 2, v ^ 1, v ^ 2], 'Mỗi chữ số từ phải sang trái nhân với 1, 2, 4, 8, …', `${b}₂ = ${b.split('').map((d, i) => d === '1' ? Math.pow(2, b.length - 1 - i) : 0).filter(Boolean).join(' + ')} = ${v}.`);
+}
+function num_digit_count(iq) {
+  const sm = R(6, 22); let c = 0;
+  for (let i = 100; i < 1000; i++) if (String(i).split('').reduce((a, d) => a + +d, 0) === sm) c++;
+  return mkNum('num_digit_count', `Có bao nhiêu số nguyên có 3 chữ số mà tổng các chữ số bằng ${sm}?`, '', c, x => String(x), [c + 3, c - 3, c + 6, c - 6], 'Đếm theo chữ số hàng trăm từ 1 đến 9.', `Đếm trực tiếp theo từng chữ số hàng trăm cho kết quả ${c}.`, 'adv');
+}
+function num_k_divisors(iq) {
+  const k = pick([10, 12, 14, 15, 16, 18, 20]); let m = 1;
+  for (; ; m++) { let d = 0; for (let i = 1; i <= m; i++) if (m % i === 0) d++; if (d === k) break; }
+  return mkNum('num_k_divisors', `Số nguyên dương nhỏ nhất có đúng ${k} ước số nguyên dương là số nào?`, '', m, x => String(x), [m * 2, Math.floor(m / 2), m + 12, m - 12, m + 6, Math.floor(m * 3 / 2)], 'Dùng dạng phân tích ra thừa số nguyên tố: số ước = tích của (mũ + 1).', `Số nhỏ nhất có ${k} ước là ${m}.`, 'adv');
+}
+function log_cond_chain(iq) {
+  const m = iq < 110 ? 2 : iq < 130 ? 3 : iq < 150 ? 4 : 5, P = shuf('KLMNPQRT'.split('')).slice(0, m + 1);
+  const st = range(m, i => `Nếu mệnh đề ${P[i]} đúng thì mệnh đề ${P[i + 1]} đúng`);
+  return mkText('log_cond_chain', `${shuf(st).join('. ')}. Biết rằng mệnh đề ${P[m]} sai. Điều nào chắc chắn đúng?`, '', `Mệnh đề ${P[0]} sai`,
+    [`Mệnh đề ${P[0]} đúng`, `Mệnh đề ${P[m - 1]} đúng`, `Mệnh đề ${P[m]} có thể đúng`, `Không thể kết luận gì về mệnh đề ${P[0]}`],
+    'Dùng phản đảo: nếu kết quả sai thì điều kiện trước nó cũng sai, lần ngược về đầu.', `Từ ${P[m]} sai suy ngược lần lượt đến ${P[0]} sai.`);
+}
+function log_boxes(iq) {
+  const n = iq < 125 ? 3 : iq < 145 ? 4 : 5;
+  for (let t = 0; t < 400; t++) {
+    const st = range(n, () => {
+      const k = R(0, 2), j = R(0, n - 1);
+      return k === 0 ? { t: `Giải ở hộp ${j + 1}`, f: p => p === j }
+        : k === 1 ? { t: `Giải không ở hộp ${j + 1}`, f: p => p !== j }
+        : { t: `Giải ở hộp ${j + 1} hoặc hộp ${(j + 1) % n + 1}`, f: p => p === j || p === (j + 1) % n };
+    });
+    const sols = range(n).filter(p => st.filter(x => x.f(p)).length === 1);
+    if (sols.length !== 1 || new Set(st.map(x => x.t)).size < n) continue;
+    const r = `Hộp ${sols[0] + 1}`;
+    return mkText('log_boxes', `Có ${n} hộp, giải thưởng nằm trong đúng một hộp. Câu ghi trên các hộp: ${st.map((x, i) => `Hộp ${i + 1}: “${x.t}”`).join('; ')}. Biết đúng MỘT câu ghi là thật. Giải thưởng ở hộp nào?`, '',
+      r, range(n).filter(p => p !== sols[0]).map(p => `Hộp ${p + 1}`).concat(['Không xác định']),
+      'Thử đặt giải vào từng hộp và đếm số câu thật; chỉ một hộp cho đúng 1 câu thật.', `Chỉ khi giải ở ${r.toLowerCase()} thì có đúng một câu ghi đúng.`, iq >= 130 ? 'adv' : 'std');
+  }
+  throw new Error('boxes');
+}
+function app_mixture(iq) {
+  for (let t = 0; t < 200; t++) {
+    const a = R(2, 8) * 10, b = R(2, 8) * 10, p = R(1, 5) * 5, q = R(6, 12) * 5, tot = a * p + b * q;
+    if (tot % (a + b) || a === b) continue;
+    const ans = tot / (a + b);
+    return mkNum('app_mixture', `Trộn ${a} lít dung dịch nồng độ ${p}% với ${b} lít dung dịch nồng độ ${q}%. Nồng độ dung dịch thu được là bao nhiêu?`, '', ans, x => x + '%', [(p + q) / 2, ans + 2, ans - 2, ans + 5, ans - 5],
+      'Tính lượng chất tan của từng dung dịch rồi chia cho tổng thể tích.', `(${a}×${p}% + ${b}×${q}%) / ${a + b} = ${ans}%.`);
+  }
+  throw new Error('mix');
+}
+function app_interest(iq) {
+  const P = 100 * R(5, 30), r = pick([10, 20]), ans = P * (100 + r) * (100 + r) / 10000;
+  return mkNum('app_interest', `Gửi ${P} nghìn đồng với lãi kép ${r}% mỗi năm. Sau 2 năm, số tiền cả gốc và lãi là bao nhiêu nghìn đồng?`, '', ans, x => String(x),
+    [P * (100 + 2 * r) / 100, P * (100 + r) / 100, ans + P / 10, ans - P / 10], 'Lãi kép: năm thứ hai tính lãi trên cả gốc lẫn lãi năm đầu.', `${P}×${(100 + r) / 100}² = ${ans}.`);
 }
 
 /* ==================== GENERATOR REGISTRY (54 GENERATORS) ==================== */
 const REGISTRY = {
   spa: [
+    { id: 'spa_easy_odd', min: 55, max: 95, warm: true, fn: spa_easy_odd },
+    { id: 'spa_easy_match', min: 55, max: 90, warm: true, fn: spa_easy_match },
+    { id: 'spa_easy_count', min: 50, max: 85, warm: true, fn: spa_easy_count },
+    { id: 'spa_dot_seq5', min: 95, max: 165, fn: spa_dot_seq5 },
+    { id: 'spa_strip_seq', min: 90, max: 165, fn: spa_strip_seq },
+    { id: 'spa_clock_hands', min: 85, max: 160, fn: spa_clock_hands },
+    { id: 'spa_diag_dots', min: 90, max: 160, fn: spa_diag_dots },
     { id: 'spa_raven_attr', min: 70, max: 180, fn: spa_raven_attr },
     { id: 'spa_dot_logic', min: 75, max: 175, fn: spa_dot_logic },
     { id: 'spa_grid_rot', min: 85, max: 175, fn: spa_grid_rot },
@@ -2251,13 +2390,19 @@ const REGISTRY = {
     { id: 'spa_mental_rot', min: 85, max: 185, fn: spa_mental_rot },
     { id: 'spa_mirror', min: 70, max: 145, fn: spa_mirror },
     { id: 'spa_paper_fold', min: 85, max: 170, fn: spa_paper_fold },
-    { id: 'spa_cube_net', min: 105, max: 210, fn: spa_cube_net },
-    { id: 'spa_iso_blocks', min: 100, max: 210, fn: spa_iso_blocks },
+    { id: 'spa_cube_net', min: 105, max: 150, fn: spa_cube_net },
+    { id: 'spa_iso_blocks', min: 100, max: 160, fn: spa_iso_blocks },
     { id: 'spa_line_superpos', min: 85, max: 140, fn: spa_line_superpos },
     { id: 'spa_shape_analogy', min: 85, max: 135, fn: spa_shape_analogy },
     { id: 'spa_odd_one_out', min: 85, max: 135, fn: spa_odd_one_out }
   ],
   num: [
+    { id: 'num_easy_arith', min: 50, max: 85, warm: true, fn: num_easy_arith },
+    { id: 'num_easy_seq', min: 55, max: 95, warm: true, fn: num_easy_seq },
+    { id: 'num_easy_missing', min: 50, max: 80, warm: true, fn: num_easy_missing },
+    { id: 'num_base', min: 100, max: 160, fn: num_base },
+    { id: 'num_digit_count', min: 140, max: 165, fn: num_digit_count },
+    { id: 'num_k_divisors', min: 145, max: 165, fn: num_k_divisors },
     { id: 'num_seq', min: 70, max: 185, fn: num_seq },
     { id: 'num_grid', min: 80, max: 165, fn: num_grid },
     { id: 'num_tri', min: 85, max: 165, fn: num_tri },
@@ -2267,12 +2412,17 @@ const REGISTRY = {
     { id: 'num_cross_circle', min: 90, max: 135, fn: num_cross_circle },
     { id: 'num_percent_ratio', min: 85, max: 130, fn: num_percent_ratio },
     { id: 'num_divisors', min: 95, max: 175, fn: num_divisors },
-    { id: 'num_trailing_zero', min: 110, max: 185, fn: num_trailing_zero },
-    { id: 'num_last_digit', min: 105, max: 195, fn: num_last_digit },
+    { id: 'num_trailing_zero', min: 110, max: 150, fn: num_trailing_zero },
+    { id: 'num_last_digit', min: 105, max: 150, fn: num_last_digit },
     { id: 'num_crt', min: 115, max: 205, fn: num_crt },
     { id: 'num_diophantine', min: 130, max: 215, fn: num_diophantine }
   ],
   log: [
+    { id: 'log_easy_odd', min: 50, max: 90, warm: true, fn: log_easy_odd },
+    { id: 'log_easy_analogy', min: 55, max: 95, warm: true, fn: log_easy_analogy },
+    { id: 'log_easy_order', min: 55, max: 95, warm: true, fn: log_easy_order },
+    { id: 'log_cond_chain', min: 95, max: 160, fn: log_cond_chain },
+    { id: 'log_boxes', min: 105, max: 160, fn: log_boxes },
     { id: 'log_syllogism', min: 70, max: 135, fn: log_syllogism },
     { id: 'log_order', min: 75, max: 145, fn: log_order },
     { id: 'log_word_analogy', min: 80, max: 128, fn: log_word_analogy },
@@ -2287,35 +2437,42 @@ const REGISTRY = {
     { id: 'log_nim', min: 130, max: 215, fn: log_nim }
   ],
   app: [
+    { id: 'app_easy_money', min: 50, max: 85, warm: true, fn: app_easy_money },
+    { id: 'app_easy_time', min: 55, max: 95, warm: true, fn: app_easy_time },
+    { id: 'app_easy_day', min: 50, max: 85, warm: true, fn: app_easy_day },
+    { id: 'app_mixture', min: 105, max: 150, fn: app_mixture },
+    { id: 'app_interest', min: 120, max: 150, fn: app_interest },
     { id: 'app_balance', min: 75, max: 165, fn: app_balance },
     { id: 'app_calendar', min: 80, max: 125, fn: app_calendar },
     { id: 'app_age_ratio', min: 85, max: 130, fn: app_age_ratio },
     { id: 'app_catchup', min: 90, max: 135, fn: app_catchup },
     { id: 'app_work', min: 80, max: 160, fn: app_work },
     { id: 'app_prob', min: 95, max: 180, fn: app_prob },
-    { id: 'app_comb', min: 105, max: 195, fn: app_comb },
+    { id: 'app_comb', min: 105, max: 150, fn: app_comb },
     { id: 'app_pigeonhole', min: 90, max: 170, fn: app_pigeonhole },
     { id: 'app_chain', min: 85, max: 175, fn: app_chain },
     { id: 'app_clock', min: 90, max: 165, fn: app_clock },
     { id: 'app_bayes_opt', min: 130, max: 215, fn: app_bayes_opt }
   ],
   mem: [
-    { id: 'mem_spatial_fwd', min: 70, max: 190, fn: iq => mem_spatial(iq, false) },
+    { id: 'mem_spatial_fwd', min: 50, max: 190, fn: iq => mem_spatial(iq, false) },
     { id: 'mem_spatial_bwd', min: 90, max: 210, fn: iq => mem_spatial(iq, true) },
     { id: 'mem_digit_bwd', min: 75, max: 195, fn: mem_digit_bwd },
     { id: 'mem_symbol_map', min: 85, max: 190, fn: mem_symbol_map },
-    { id: 'mem_letter_num_sort', min: 85, max: 145, fn: mem_letter_num_sort },
+    { id: 'mem_letter_num_sort', min: 55, max: 145, fn: mem_letter_num_sort },
     { id: 'mem_dual_nback', min: 100, max: 210, fn: mem_dual_nback }
   ]
 };
 
 /* ==================== CAT / IRT ADAPTIVE ENGINE ==================== */
+const WARM = ['spa', 'num', 'log', 'app'];
+const IQ_MAX = 165, IQ_SHOW = 160, TH_MAX = (IQ_MAX - 100) / 15, MAX_ASK = 10;
 let state = null;
 
 function initState() {
   const dom = {};
   DOMAINS.forEach(d => {
-    dom[d.key] = { theta: -0.2, sem: 0.85, asked: 0, correct: 0, streakRight: 0, streakWrong: 0, reversals: 0, capped: false };
+    dom[d.key] = { theta: -0.2, sem: 0.85, asked: 0, correct: 0, maxAsk: d.key === 'mem' ? MAX_ASK : MAX_ASK + 1, atCeil: false, streakRight: 0, streakWrong: 0, reversals: 0, capped: false };
   });
   state = {
     dom,
@@ -2331,7 +2488,7 @@ function initState() {
 }
 
 function getDomainIQ(dState) {
-  return Math.round(clamp(100 + dState.theta * 15, 55, 225));
+  return Math.round(clamp(100 + dState.theta * 15, 55, IQ_MAX));
 }
 
 function getOverallStats() {
@@ -2346,19 +2503,20 @@ function getOverallStats() {
     wSum += (100 + s.theta * 15) * w;
     wTotal += w;
   });
-  const iq = Math.round(clamp(wSum / wTotal, 55, 225));
+  const iq = Math.round(clamp(wSum / wTotal, 55, IQ_MAX));
+  const over = iq > IQ_SHOW;
   const combinedSem = Math.sqrt(1 / wTotal) * 15;
   const margin = Math.round(clamp(1.96 * combinedSem, 4, 24));
   const ciLow = Math.max(55, iq - margin);
-  const ciHigh = Math.min(235, iq + margin);
-  const cdf = normalCDF((iq - 100) / 15);
+  const ciHigh = Math.min(IQ_MAX, iq + margin);
+  const cdf = normalCDF((Math.min(iq, IQ_SHOW) - 100) / 15);
   const pct = cdf >= 0.999 ? '99.9' : (cdf * 100).toFixed(cdf > 0.98 ? 1 : 0);
   const tail = Math.max(1e-7, 1 - cdf);
   const oneIn = Math.max(2, Math.round(1 / tail));
   const rarity = oneIn >= 1000000 ? `1 trong ${(oneIn / 1000000).toFixed(1)} triệu`
     : oneIn >= 1000 ? `1 trong ${oneIn.toLocaleString('vi-VN')}`
     : `1 trong ${oneIn} người`;
-  return { iq, semIQ: Math.round(combinedSem), ciLow, ciHigh, pct, rarity };
+  return { iq, over, semIQ: Math.round(combinedSem), ciLow, ciHigh, pct: over ? '99.99' : pct, rarity: over ? 'Hiếm hơn 1 trong 30.000 người' : rarity };
 }
 
 function bandLabel(iq) {
@@ -2367,9 +2525,8 @@ function bandLabel(iq) {
   if (iq < 115) return 'Trung bình chuẩn';
   if (iq < 130) return 'Trên trung bình';
   if (iq < 145) return 'Năng khiếu cao';
-  if (iq < 165) return 'Xuất sắc vượt trội';
-  if (iq <= 200) return 'Thiên tài ngoại hạng';
-  return 'Cấp độ Thiên Niên Kỷ';
+  if (iq <= IQ_SHOW) return 'Xuất sắc vượt trội';
+  return 'Bạn có IQ trên 160 · vượt thang đo';
 }
 
 function isTypeAllowed(typeId) {
@@ -2380,7 +2537,17 @@ function isTypeAllowed(typeId) {
 }
 
 function pickNextQuestion() {
-  const overall = getOverallStats().iq;
+  if (state.history.length < WARM.length) {   /* phần khởi động: câu rất dễ để xác định điểm xuất phát */
+    const key = WARM[state.history.length], dom = DOMAINS.find(d => d.key === key);
+    const pool = REGISTRY[key].filter(g => g.warm);
+    for (let tr = 0; tr < 25; tr++) {
+      const g = pick(pool);
+      try {
+        const q = g.fn(g.min + 6);
+        if (!state.usedSigs.has(q.sig)) { state.usedSigs.add(q.sig); return { dom, targetIQ: g.min + 8, diffIQ: g.min + 8, q, warm: true }; }
+      } catch (e) { /* thử lại */ }
+    }
+  }
   const openDoms = DOMAINS.filter(d => !state.dom[d.key].capped);
   if (!openDoms.length) return null;
 
@@ -2390,16 +2557,6 @@ function pickNextQuestion() {
   const dState = state.dom[dom.key];
   const targetIQ = getDomainIQ(dState);
 
-  if (overall > 200 && state.history.length % 3 === 2 && isTypeAllowed('millennium_clay')) {
-    for (let tr = 0; tr < 12; tr++) {
-      const q = millennium_clay();
-      if (!state.usedSigs.has(q.sig)) {
-        state.usedSigs.add(q.sig);
-        return { dom, targetIQ: Math.max(205, targetIQ), q };
-      }
-    }
-  }
-
   const allGens = REGISTRY[dom.key];
   let allowed = allGens.filter(g => isTypeAllowed(g.id));
   if (!allowed.length) allowed = allGens;
@@ -2408,11 +2565,11 @@ function pickNextQuestion() {
   const fresh = allowed.filter(g => !last5.includes(g.id));
   if (fresh.length >= 2) allowed = fresh;
 
-  let matched = allowed.filter(g => targetIQ >= g.min - 8 && targetIQ <= g.max + 8);
+  let matched = allowed.filter(g => targetIQ >= g.min - 8 && targetIQ <= Math.min(g.max, IQ_MAX) + 8);
   if (!matched.length) matched = allowed;
 
   if (targetIQ > 130) {
-    const advPool = matched.filter(g => g.max >= 185);
+    const advPool = matched.filter(g => g.max >= 145);
     if (advPool.length) matched = advPool;
   }
 
@@ -2422,7 +2579,7 @@ function pickNextQuestion() {
       const q = gen.fn(targetIQ);
       if (!state.usedSigs.has(q.sig)) {
         state.usedSigs.add(q.sig);
-        return { dom, targetIQ, q };
+        return { dom, targetIQ, diffIQ: clamp(targetIQ, gen.min, Math.min(gen.max, IQ_MAX)), q };
       }
     } catch (e) { /* retry */ }
   }
@@ -2430,42 +2587,41 @@ function pickNextQuestion() {
     try {
       const q = fallbackGen.fn(targetIQ);
       state.usedSigs.add(q.sig);
-      return { dom, targetIQ, q };
+      return { dom, targetIQ, diffIQ: clamp(targetIQ, fallbackGen.min, Math.min(fallbackGen.max, IQ_MAX)), q };
     } catch (e) { /* try next */ }
   }
-  return { dom, targetIQ, q: num_seq(targetIQ) };
+  return { dom, targetIQ, diffIQ: targetIQ, q: num_seq(targetIQ) };
 }
 
-function updateIRT(domKey, isCorrect, skipped) {
+function updateIRT(domKey, isCorrect, skipped, diffIQ, typeId, hinted) {
   const s = state.dom[domKey];
   const prevDir = s.streakRight > 0 ? 1 : (s.streakWrong > 0 ? -1 : 0);
   const curDir = isCorrect ? 1 : -1;
   if (prevDir !== 0 && prevDir !== curDir) s.reversals++;
-
-  const a = 1.65;
-  const info = a * a * 0.25;
-  const baseStep = Math.max(0.28, s.sem * 0.78);
-
+  /* 3PL: a = độ phân biệt, b = độ khó THỰC của câu (đã chặn bởi trần của dạng bài), c = xác suất đoán trúng */
+  const a = 1.65, b = ((diffIQ == null ? 100 : diffIQ) - 100) / 15;
+  const c = /^mem_(spatial|dual)/.test(typeId || '') ? 0.05 : 0.2;
+  const L = 1 / (1 + Math.exp(-a * (s.theta - b)));
+  const P = c + (1 - c) * L;
+  const info = Math.max(0.08, a * a * Math.pow((P - c) / (1 - c), 2) * (1 - P) / P);
+  let score = a * ((isCorrect ? 1 : 0) - P) * (P - c) / ((1 - c) * P);
+  if (skipped) score *= 0.6;              /* bỏ qua nhẹ hơn trả lời sai: không khuyến khích đoán bừa */
+  if (hinted && isCorrect) score *= 0.5;  /* xem gợi ý: chỉ tính một nửa điểm */
+  let step = clamp(score * 1.2 * Math.max(s.sem, 0.3), -0.9, 0.9);
   s.asked++;
   if (isCorrect) {
-    s.correct++;
-    s.streakRight++;
-    s.streakWrong = 0;
-    const boost = (s.reversals === 0 && s.streakRight >= 2) ? 1.35 : 1.0;
-    s.theta = clamp(s.theta + baseStep * 0.68 * boost, -3.0, 8.2);
+    s.correct++; s.streakRight++; s.streakWrong = 0;
+    if (s.reversals === 0 && s.streakRight >= 2) step *= 1.35;
   } else {
-    s.streakRight = 0;
-    s.streakWrong += skipped ? 1.5 : 1;
-    s.theta = clamp(s.theta - baseStep * (skipped ? 0.85 : 0.65), -3.0, 8.2);
+    s.streakRight = 0; s.streakWrong += 1;
   }
-
-  s.sem = clamp(1 / Math.sqrt((1 / (s.sem * s.sem)) + info * 1.15), 0.22, 0.85);
-
-  if ((s.asked >= 6 && s.sem <= 0.37 && s.streakWrong >= 2) || (s.asked >= 5 && s.streakWrong >= 3)) {
-    s.capped = true;
-  }
+  s.theta = clamp(s.theta + step, -3.0, TH_MAX);
+  s.sem = clamp(1 / Math.sqrt(1 / (s.sem * s.sem) + info * 1.15), 0.22, 0.85);
+  s.atCeil = s.theta >= TH_MAX - 0.05;
+  if ((s.asked >= 6 && s.sem <= 0.37 && s.streakWrong >= 2) || (s.asked >= 5 && s.streakWrong >= 3)) s.capped = true;
+  if (s.asked >= 6 && s.atCeil && isCorrect) s.capped = true;   /* chạm trần thang đo */
+  if (s.asked >= s.maxAsk) s.capped = true;                     /* giới hạn số câu mỗi nhóm */
 }
-
 /* ==================== UI RENDERING ==================== */
 function renderProgressBars() {
   const el = $('prog5');
@@ -2484,6 +2640,7 @@ function renderQuestion() {
     return;
   }
   state.current = next;
+  setAdm(true);
   state.selectedIdx = null;
   state.customUserText = null;
 
@@ -2495,8 +2652,8 @@ function renderQuestion() {
   catPill.style.color = dom.color;
 
   const tierPill = $('tierPill');
-  if (q.tier === 'millennium') {
-    tierPill.textContent = '🏛️ Thử Thách Thiên Niên Kỷ';
+  if (next.warm) {
+    tierPill.textContent = '🌱 Khởi động · câu dễ';
     tierPill.classList.remove('hidden');
   } else if (q.tier === 'adv' || targetIQ > 130) {
     tierPill.textContent = '⚡ Tầng Nâng Cao';
@@ -2525,8 +2682,8 @@ function renderQuestion() {
     }
   } else {
     const optsHtml = q.isVisual
-      ? `<div class="opt-grid">${q.options.map((o, i) => `<button type="button" class="opt-card" data-i="${i}">${o}<span class="key-k">${LETTERS[i]}</span></button>`).join('')}</div>`
-      : `<div class="opt-list">${q.options.map((o, i) => `<button type="button" class="opt-btn" data-i="${i}"><span class="key-k">${LETTERS[i]}</span><span>${o}</span></button>`).join('')}</div>`;
+      ? `<div class="opt-grid" role="radiogroup" aria-label="Phương án trả lời">${q.options.map((o, i) => `<button type="button" class="opt-card" role="radio" aria-checked="false" data-i="${i}">${o}<span class="key-k">${LETTERS[i]}</span></button>`).join('')}</div>`
+      : `<div class="opt-list" role="radiogroup" aria-label="Phương án trả lời">${q.options.map((o, i) => `<button type="button" class="opt-btn" role="radio" aria-checked="false" data-i="${i}"><span class="key-k">${LETTERS[i]}</span><span>${o}</span></button>`).join('')}</div>`;
     qWrap.innerHTML = q.html + optsHtml;
     qWrap.querySelectorAll('[data-i]').forEach(btn => {
       btn.onclick = () => selectOption(+btn.dataset.i);
@@ -2535,9 +2692,9 @@ function renderQuestion() {
 
   const hintWrap = $('hintWrap'), hintBox = $('hintBox');
   hintBox.classList.add('hidden');
-  if (q.hint && (targetIQ > 130 || q.tier === 'adv' || q.tier === 'millennium')) {
+  if (q.hint && (targetIQ > 130 || q.tier === 'adv')) {
     hintWrap.classList.remove('hidden');
-    hintBox.textContent = q.hint;
+    hintBox.textContent = 'Gợi ý: ' + q.hint + ' (Xem gợi ý thì câu đúng chỉ được tính một nửa điểm.)';
   } else {
     hintWrap.classList.add('hidden');
   }
@@ -2553,6 +2710,7 @@ function selectOption(idx) {
   state.selectedIdx = idx;
   $('qWrap').querySelectorAll('[data-i]').forEach(btn => {
     btn.classList.toggle('on', +btn.dataset.i === idx);
+    btn.setAttribute('aria-checked', String(+btn.dataset.i === idx));
   });
   $('nextBtn').disabled = false;
 }
@@ -2562,7 +2720,8 @@ function submitAnswer(skipped = false) {
   if (!skipped && state.selectedIdx === null) return;
   clearWmTimers();
 
-  const { dom, targetIQ, q } = state.current;
+  const { dom, targetIQ, diffIQ, q } = state.current;
+  const hinted = !!state.current.hinted;
   const isCorrect = !skipped && (state.selectedIdx === q.answerIndex);
   const userAns = skipped ? 'Bỏ qua'
     : (state.customUserText || (q.isVisual ? `Phương án ${LETTERS[state.selectedIdx]}` : q.options[state.selectedIdx]));
@@ -2575,14 +2734,15 @@ function submitAnswer(skipped = false) {
     typeId: q.typeId,
     targetIQ,
     correct: isCorrect,
-    skipped,
+    skipped, hinted, diffIQ,
     prompt: q.prompt,
-    userAns,
+    userAns: hinted && !skipped ? userAns + ' (đã xem gợi ý)' : userAns,
     rightAns,
     explanation: q.explanation
   });
   state.recentTypes.push(q.typeId);
-  updateIRT(dom.key, isCorrect, skipped);
+  updateIRT(dom.key, isCorrect, skipped, diffIQ, q.typeId, hinted);
+  saveState();
   renderQuestion();
 }
 
@@ -2590,7 +2750,7 @@ function submitAnswer(skipped = false) {
 function renderBellCurve(iq, ciLow, ciHigh) {
   const W = 720, H = 225, padL = 36, padR = 36, padT = 26, padB = 38;
   const plotW = W - padL - padR, plotH = H - padT - padB;
-  const minIQ = 55, maxIQ = iq > 160 ? 180 : 165;
+  const minIQ = 55, maxIQ = 170;
   const clampedIQ = clamp(iq, minIQ, maxIQ);
   const xOf = v => padL + ((clamp(v, minIQ, maxIQ) - minIQ) / (maxIQ - minIQ)) * plotW;
   const pdf = v => Math.exp(-0.5 * Math.pow((v - 100) / 15, 2));
@@ -2629,7 +2789,7 @@ function renderBellCurve(iq, ciLow, ciHigh) {
     <line x1="${xUser}" y1="${padT - 4}" x2="${xUser}" y2="${padT + plotH}" stroke="var(--primary)" stroke-width="2" stroke-dasharray="4,3"/>
     <circle cx="${xUser}" cy="${yUser}" r="5.5" fill="var(--primary)" stroke="var(--bg)" stroke-width="2"/>
     <rect x="${clamp(xUser - 42, 6, W - 90)}" y="2" width="84" height="20" rx="10" fill="var(--primary)"/>
-    <text x="${clamp(xUser, 48, W - 48)}" y="15.5" text-anchor="middle" font-size="11" font-weight="700" class="mono" fill="var(--primary-text)">IQ ${iq}</text>
+    <text x="${clamp(xUser, 48, W - 48)}" y="15.5" text-anchor="middle" font-size="11" font-weight="700" class="mono" fill="var(--primary-text)">IQ ${iq > IQ_SHOW ? '160+' : iq}</text>
   </svg>`;
 }
 
@@ -2652,12 +2812,12 @@ function renderRadarChart(domScores) {
   }).join('');
   const polyPts = DOMAINS.map((d, i) => {
     const iq = domScores[d.key] || 100;
-    const norm = clamp((iq - 60) / 110, 0.15, 1);
+    const norm = clamp((iq - 55) / 105, 0.15, 1);
     return pt(i, norm).map(v => v.toFixed(1)).join(',');
   }).join(' ');
   const dots = DOMAINS.map((d, i) => {
     const iq = domScores[d.key] || 100;
-    const norm = clamp((iq - 60) / 110, 0.15, 1);
+    const norm = clamp((iq - 55) / 105, 0.15, 1);
     const [x, y] = pt(i, norm);
     return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${d.color}" stroke="var(--bg)" stroke-width="1.5"/>`;
   }).join('');
@@ -2682,7 +2842,7 @@ function renderTrajectoryChart() {
   const yOf = v => padT + plotH * (1 - (v - minY) / (maxY - minY));
 
   const linePts = hist.map((h, i) => `${xOf(i).toFixed(1)},${yOf(h.targetIQ).toFixed(1)}`).join(' ');
-  const gridVals = [85, 100, 115, 130, 145, 160, 180, 200].filter(v => v >= minY && v <= maxY);
+  const gridVals = [85, 100, 115, 130, 145, 160].filter(v => v >= minY && v <= maxY);
 
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:500px;height:auto;display:block">
     ${gridVals.map(v => `<g>
@@ -2728,6 +2888,8 @@ function renderReviewList(filter = 'all') {
 let resAnimTimer = null;
 function showResults() {
   clearWmTimers();
+  clearSave();
+  setAdm(false);
   if (resAnimTimer) { clearInterval(resAnimTimer); resAnimTimer = null; }
   $('testSec').classList.add('hidden');
   $('resSec').classList.remove('hidden');
@@ -2735,7 +2897,7 @@ function showResults() {
 
   const stats = getOverallStats();
   $('resBand').textContent = bandLabel(stats.iq);
-  $('resCI').textContent = `95% CI: ${stats.ciLow} – ${stats.ciHigh}`;
+  $('resCI').textContent = stats.over ? `95% CI: ${stats.ciLow} – 160+` : `95% CI: ${stats.ciLow} – ${stats.ciHigh}`;
   $('resPct').textContent = `Cao hơn ${stats.pct}% dân số`;
   $('resRare').textContent = stats.rarity;
 
@@ -2744,7 +2906,7 @@ function showResults() {
   resAnimTimer = setInterval(() => {
     cur += Math.ceil((target - cur) / 4);
     $('resIQ').textContent = String(cur);
-    if (cur >= target) { $('resIQ').textContent = String(target); clearInterval(resAnimTimer); resAnimTimer = null; }
+    if (cur >= target) { $('resIQ').textContent = stats.over ? '160+' : String(target); clearInterval(resAnimTimer); resAnimTimer = null; }
   }, 28);
 
   $('bellWrap').innerHTML = renderBellCurve(stats.iq, stats.ciLow, stats.ciHigh);
@@ -2755,11 +2917,11 @@ function showResults() {
     const iq = s.asked ? getDomainIQ(s) : null;
     domScores[d.key] = iq || 100;
     const acc = s.asked ? Math.round((s.correct / s.asked) * 100) : 0;
-    const barW = iq ? clamp(((iq - 55) / 120) * 100, 12, 100) : 0;
+    const barW = iq ? clamp(((iq - 55) / 105) * 100, 12, 100) : 0;
     return `<div class="dom-card">
       <div class="dom-head">
         <span class="dom-name">${d.name}</span>
-        <span class="dom-meta" style="color:${d.color}">${s.asked ? `IQ ~${iq} · ${acc}% (${s.correct}/${s.asked})` : 'Chưa đánh giá'}</span>
+        <span class="dom-meta" style="color:${d.color}">${s.asked ? `IQ ${iq > IQ_SHOW ? 'trên 160' : '~' + iq} · ${acc}% (${s.correct}/${s.asked})` : 'Chưa đánh giá'}</span>
       </div>
       <div class="neon-track"><div class="neon-fill" style="width:${barW}%;background:${d.color}"></div></div>
     </div>`;
@@ -2788,6 +2950,61 @@ function showResults() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+/* ==================== LƯU / TIẾP TỤC BÀI ĐANG DỞ ==================== */
+const SAVE_KEY = 'iqAdaptiveSave.v2';
+function saveState() {
+  try {
+    if (!state) return;
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ dom: state.dom, history: state.history, recentTypes: state.recentTypes,
+      usedSigs: [...state.usedSigs], elapsedSec: state.elapsedSec, clockVisible: state.clockVisible }));
+  } catch (e) { /* bộ nhớ không khả dụng */ }
+}
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+function readSave() {
+  try {
+    const r = localStorage.getItem(SAVE_KEY); if (!r) return null;
+    const d = JSON.parse(r); return d && d.history && d.history.length ? d : null;
+  } catch (e) { return null; }
+}
+function refreshResume() {
+  const d = readSave(), b = $('resumeBtn');
+  if (d) { b.textContent = `Tiếp tục bài đang dở (${d.history.length} câu)`; b.classList.remove('hidden'); }
+  else b.classList.add('hidden');
+}
+/* ==================== QUẢN TRỊ ẨN: BỎ QUA CÂU HỎI (KHÔNG TÍNH ĐIỂM) ==================== */
+const ADM_HASH = 8807169;
+const admHash = t => [...t].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+let admOK = false;
+try { admOK = sessionStorage.getItem('iqAdm') === '1'; } catch (e) {}
+function setAdm(on) { $('admZone').classList.toggle('hidden', !on); }
+function closeAdm() { $('admModal').classList.add('hidden'); }
+function adminSkip() {
+  if (!state || !state.current || $('testSec').classList.contains('hidden')) return;
+  state.recentTypes.push(state.current.q.typeId);   /* câu bị bỏ không vào lịch sử, không ảnh hưởng điểm */
+  renderQuestion();
+}
+function admSubmit() {
+  if (admHash($('admInp').value.trim().toUpperCase()) === ADM_HASH) {
+    admOK = true;
+    try { sessionStorage.setItem('iqAdm', '1'); } catch (e) {}
+    closeAdm();
+    adminSkip();
+  } else {
+    $('admErr').classList.remove('hidden');
+    $('admInp').value = '';
+  }
+}
+$('admBtn').onclick = () => {
+  if (!state || !state.current || $('testSec').classList.contains('hidden')) return;
+  if (admOK) { adminSkip(); return; }
+  $('admErr').classList.add('hidden');
+  $('admInp').value = '';
+  $('admModal').classList.remove('hidden');
+  $('admInp').focus();
+};
+$('admOk').onclick = admSubmit;
+$('admNo').onclick = closeAdm;
+$('admInp').onkeydown = e => { if (e.key === 'Enter') admSubmit(); else if (e.key === 'Escape') closeAdm(); };
 /* ==================== EVENT WIRING & TIMER ==================== */
 function renderClock() {
   if (!state) return;
@@ -2816,6 +3033,7 @@ $('clockBtn').onclick = () => {
 };
 
 $('startBtn').onclick = () => {
+  clearSave();
   initState();
   renderClock();
   $('introSec').classList.add('hidden');
@@ -2826,9 +3044,21 @@ $('startBtn').onclick = () => {
   renderQuestion();
 };
 
+$('resumeBtn').onclick = () => {
+  const d = readSave(); if (!d) return;
+  initState();
+  Object.assign(state, { dom: d.dom, history: d.history, recentTypes: d.recentTypes, usedSigs: new Set(d.usedSigs), elapsedSec: d.elapsedSec || 0, clockVisible: d.clockVisible !== false });
+  renderClock();
+  $('introSec').classList.add('hidden'); $('resSec').classList.add('hidden'); $('testSec').classList.remove('hidden');
+  $('clockBtn').classList.remove('hidden'); $('mainEl').classList.remove('wide');
+  renderQuestion();
+};
 $('nextBtn').onclick = () => submitAnswer(false);
 $('skipBtn').onclick = () => submitAnswer(true);
-$('hintBtn').onclick = () => $('hintBox').classList.toggle('hidden');
+$('hintBtn').onclick = () => {
+  if (state && state.current && $('hintBox').classList.contains('hidden')) state.current.hinted = true;
+  $('hintBox').classList.toggle('hidden');
+};
 
 $('endBtn').onclick = () => {
   if (!state || !state.history.length) return;
@@ -2842,7 +3072,7 @@ $('noEndBtn').onclick = () => {
 $('yesEndBtn').onclick = showResults;
 
 $('moreBtn').onclick = () => {
-  DOMAINS.forEach(d => { state.dom[d.key].capped = false; state.dom[d.key].streakWrong = 0; });
+  DOMAINS.forEach(d => { const t = state.dom[d.key]; t.maxAsk += 6; t.capped = !!t.atCeil; t.streakWrong = 0; });
   $('resSec').classList.add('hidden');
   $('testSec').classList.remove('hidden');
   $('mainEl').classList.remove('wide');
@@ -2853,12 +3083,14 @@ $('againBtn').onclick = () => {
   clearWmTimers();
   $('resSec').classList.add('hidden');
   $('introSec').classList.remove('hidden');
+  refreshResume();
   $('clockBtn').classList.add('hidden');
   $('mainEl').classList.remove('wide');
 };
 
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$('admModal').classList.contains('hidden')) return;
   if ($('testSec').classList.contains('hidden') || !state || !state.current) return;
   const k = e.key.toUpperCase();
   const idx = LETTERS.indexOf(k);
@@ -2873,6 +3105,7 @@ document.addEventListener('keydown', e => {
     submitAnswer(false);
   }
 });
+refreshResume();
 })();
 </script>
 </body>
